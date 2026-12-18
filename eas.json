@@ -1,1 +1,29 @@
-{"build":{"development":{"developmentClient":true,"distribution":"internal"},"preview":{"distribution":"internal"},"production":{"autoIncrement":true}},"cli":{"appVersionSource":"remote","version":">= 13.0.0"},"submit":{"production":{"ios":{}}}}
+{
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "distribution": "internal"
+    },
+    "production": {
+      "autoIncrement": true
+    }
+  },
+  "cli": {
+    "appVersionSource": "remote",
+    "version": ">= 13.0.0"
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6849356708",
+        "appleTeamId": "RVKNJ3ZT4A",
+        "ascApiKeyPath": "./cert/AuthKey_35F5X9BR7F.p8",
+        "ascApiKeyId": "35F5X9BR7F",
+        "ascApiKeyIssuerId": "371cb86e-f700-4728-aa98-3545c34cf6cc"
+      }
+    }
+  }
+}

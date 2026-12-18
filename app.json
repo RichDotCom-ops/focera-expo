@@ -14,7 +14,9 @@
       "infoPlist": {
         "UIBackgroundModes": [
           "audio"
-        ]
+        ],
+        "NSMicrophoneUsageDescription": "Focera plays calming sounds and never records you. This is included only because the audio library contains microphone-related code.",
+        "ITSAppUsesNonExemptEncryption": false
       },
       "supportsTablet": true
     },
