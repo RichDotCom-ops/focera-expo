@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#f6f1e7",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      },
+      "package": "com.hassan.focera"
+    },
+    "icon": "./assets/icon.png",
+    "ios": {
+      "buildNumber": "1",
+      "bundleIdentifier": "com.hassan.focera",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      },
+      "supportsTablet": true
+    },
+    "name": "Focera",
+    "orientation": "portrait",
+    "plugins": [
+      "react-native-audio-api",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#f6f1e7"
+        }
+      ],
+      "expo-font"
+    ],
+    "scheme": "focera",
+    "slug": "focera",
+    "userInterfaceStyle": "automatic",
+    "version": "1.0.0",
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "716d0333-f42a-48af-92e7-477a64ea5bae"
+      }
+    },
+    "owner": "solohassen"
+  }
+}
