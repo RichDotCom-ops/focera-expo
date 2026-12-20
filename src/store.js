@@ -3,7 +3,7 @@
 // AsyncStorage in place of localStorage. Pause fades the master gain;
 // the audio context is never suspended.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Layer, ensureCtx, unlockAudio, getCtx, getMaster, setLockScreenInfo, hideLockScreen, onLockScreenEvent } from './engine';
+import { Layer, unlockAudio, getCtx, getMaster, setLockScreenInfo, hideLockScreen, onLockScreenEvent, initAudio } from './engine';
 import { byId } from './data';
 
 const listeners = new Set();
@@ -18,6 +18,7 @@ export const store = {
   saved: [],              // [{name, mix:[[id, vol], ...]}]
   start: null,            // user's chosen start: {type:'sound',id} | {type:'mix',name,mix}
   last: null,             // most recently played mix snapshot {name, mix}
+  userName: '',           // name the user gave in onboarding ('focera-name')
   version: 0,
   hydrated: false,
 };
@@ -28,18 +29,29 @@ export const isPlaying = () => store.layers.size > 0 && !store.paused;
 
 export async function hydrate() {
   try {
-    const [saved, volumes, start, last] = await Promise.all([
+    const [saved, volumes, start, last, userName] = await Promise.all([
       AsyncStorage.getItem('focera-saved'),
       AsyncStorage.getItem('focera-volumes'),
       AsyncStorage.getItem('focera-start'),
       AsyncStorage.getItem('focera-last'),
+      AsyncStorage.getItem('focera-name'),
     ]);
     if (saved) store.saved = JSON.parse(saved) || [];
     if (volumes) store.volumes = JSON.parse(volumes) || {};
     if (start) store.start = JSON.parse(start) || null;
     if (last) store.last = JSON.parse(last) || null;
+    if (userName) store.userName = userName;
   } catch (e) {}
   store.hydrated = true;
+  emit();
+}
+
+/* ---------- Your name (asked in onboarding, editable in Settings) ---------- */
+export function setUserName(name) {
+  const v = (name || '').trim();
+  store.userName = v;
+  if (v) AsyncStorage.setItem('focera-name', v).catch(() => {});
+  else AsyncStorage.removeItem('focera-name').catch(() => {});
   emit();
 }
 function persistVolumes() {
@@ -99,6 +111,11 @@ export function wireLockScreenControls() {
 }
 
 export function playSound(id, volume) {
+  // Build 8: if the engine isn't initialized yet (App inits it shortly
+  // after first render), replay this tap through the init promise
+  // instead of doing native audio setup synchronously in the handler —
+  // build 7 did it inline, failed silently, and the tap looked dead.
+  if (!getCtx()) { initAudio().then(ok => { if (ok) playSound(id, volume); }).catch(() => {}); return; }
   unlockAudio();
   if (store.layers.has(id)) { if (volume != null) setLayerVolume(id, volume); return; }
   const v = volume ?? volOf(id);
@@ -134,6 +151,8 @@ export function setLayerVolume(id, v) {
   emit();
 }
 export function playMix(mix, name) {
+  // Same deferred-init replay as playSound (build 8).
+  if (!getCtx()) { initAudio().then(ok => { if (ok) playMix(mix, name); }).catch(() => {}); return; }
   unlockAudio();
   const wanted = new Set(mix.map(m => m[0]));
   [...store.layers.keys()].forEach(id => {

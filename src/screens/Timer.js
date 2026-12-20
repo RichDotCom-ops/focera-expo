@@ -1,4 +1,4 @@
-// Focus Timer — Theme v4.1 (Hassan's reference photo, synced from the web
+// Focus Timer — Theme v4.1 (the reference photo, synced from the web
 // app's styles.css v4.1 block): big soft white disc behind the center text,
 // two thin orbit rings, floating pastel dots, black dot riding the ring,
 // tiny gold sparkle under the subtext, white preset pills (active = ink

@@ -1,14 +1,18 @@
 // Settings sheet — icon-tile rows exactly like the web app:
-// Dark mode (iOS switch), Replay welcome screens, Help tour, Share, About.
-import React from 'react';
-import { View, Text, Pressable, StyleSheet, Switch, Share } from 'react-native';
+// Your name, Dark mode (iOS switch), Replay welcome screens, Help
+// tour, Share, About — plus the audio engine status (build 8).
+import React, { useState } from 'react';
+import { View, Text, Pressable, StyleSheet, Switch, Share, TextInput } from 'react-native';
 import Icon from '../components/Icon';
 import { Sheet, IconTile } from '../components/ui';
 import { FONT } from '../theme';
-import { store, getStartChoice } from '../store';
+import { store, getStartChoice, setUserName } from '../store';
+import { getAudioStatus } from '../engine';
 
 export default function Settings({ visible, onClose, theme, dark, onToggleDark, onReplay, onTour, onPickStart }) {
   const startLabel = store.start ? (getStartChoice()?.label || '') : '';
+  const [nameField, setNameField] = useState(store.userName || '');
+  const audio = getAudioStatus();
   const shareApp = async () => {
     const url = 'https://richdotcom-ops.github.io/focera-app-/';
     try {
@@ -34,6 +38,23 @@ export default function Settings({ visible, onClose, theme, dark, onToggleDark, 
   return (
     <Sheet visible={visible} onClose={onClose} theme={theme}>
       <Text style={[styles.title, { color: theme.ink }]}>Settings</Text>
+      <View style={styles.row}>
+        <IconTile icon="heart" colors={['#f6ddd2', '#f6ddd2']} size={44} iconSize={22} />
+        <View style={{ flex: 1, marginLeft: 12 }}>
+          <Text style={[styles.rowTitle, { color: theme.ink }]}>Your name</Text>
+          <TextInput
+            value={nameField}
+            onChangeText={t => { setNameField(t); setUserName(t); }}
+            placeholder="What should Focera call you?"
+            placeholderTextColor={theme.muted}
+            autoCorrect={false}
+            maxLength={30}
+            returnKeyType="done"
+            accessibilityLabel="Your name"
+            style={[styles.nameInput, { color: theme.ink, borderColor: theme.line, backgroundColor: theme.card }]}
+          />
+        </View>
+      </View>
       <Row
         icon="moon"
         colors={['#f6ddd2', '#f6ddd2']}
@@ -78,6 +99,11 @@ export default function Settings({ visible, onClose, theme, dark, onToggleDark, 
       <Text style={[styles.about, { color: theme.muted }]}>
         Focera — music that moves with your mind.{'\n'}110 sounds, made for ADHD brains. No streaks, no scores.
       </Text>
+      {audio.status === 'unavailable' && (
+        <Text style={[styles.audioWarn, { color: theme.muted }]}>
+          Sound is unavailable on this device{audio.error ? ` (${audio.error})` : ''}. Try closing and reopening Focera.
+        </Text>
+      )}
       <Pressable onPress={onClose} style={[styles.done, { backgroundColor: theme.softTile }]}>
         <Text style={{ color: theme.ink, fontFamily: FONT.bold, fontSize: 16 }}>Done</Text>
       </Pressable>
@@ -90,6 +116,11 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
   rowTitle: { fontSize: 16, fontFamily: FONT.semi },
   rowSub: { fontSize: 12.5, fontFamily: FONT.body, marginTop: 1 },
+  nameInput: {
+    fontSize: 14, fontFamily: FONT.body, borderWidth: 1, borderRadius: 12,
+    paddingHorizontal: 10, paddingVertical: 7, marginTop: 4,
+  },
   about: { textAlign: 'center', fontSize: 12.5, fontFamily: FONT.body, lineHeight: 18, marginTop: 16 },
+  audioWarn: { textAlign: 'center', fontSize: 12.5, fontFamily: FONT.body, lineHeight: 18, marginTop: 8 },
   done: { borderRadius: 18, paddingVertical: 14, alignItems: 'center', marginTop: 14 },
 });

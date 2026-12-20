@@ -22,6 +22,45 @@ let audioApiFailed = false;
 // (wireLockScreenControls runs at boot); flushed on successful load.
 const pendingLockListeners = [];
 
+/* BUILD 8 — deferred, observable audio init.
+   Build 7 device test (real iPhone, TestFlight): the app launched
+   and rendered, but there was NO AUDIO, sound taps appeared dead, and
+   the app eventually froze. The structural problem: all audio setup —
+   require() of the library (which synchronously runs its native
+   install()), the session calls, new AudioContext() and the buffer
+   generation — happened synchronously INSIDE the first tap handler
+   (store.playSound/playMix -> unlockAudio -> ensureCtx). If any step
+   failed on device, the failure was latched silently: Layer threw,
+   the store caught it and returned with no state change, so a tap on
+   a sound did literally nothing — no sound, no row flip, no message.
+   And because a failed context creation was never cached, EVERY later
+   audio tap re-ran the whole expensive native init synchronously,
+   stalling the JS thread until the app felt (and finally was) frozen.
+
+   Build 8 therefore initializes the engine ONCE, asynchronously,
+   shortly after first render (App.js calls initAudio), never inside a
+   tap. Taps that arrive before the context exists replay through the
+   init promise instead of doing native work themselves. Failures are
+   recorded (getAudioStatus) and surfaced to the user (App toast +
+   a line in Settings) instead of being swallowed. */
+let audioStatus = 'idle'; // 'idle' | 'starting' | 'ready' | 'unavailable'
+let audioError = null;    // last init failure message, shown in Settings
+let initPromise = null;
+const unavailableListeners = new Set();
+
+export function getAudioStatus(){ return { status: audioStatus, error: audioError }; }
+export function onAudioUnavailable(fn){
+  unavailableListeners.add(fn);
+  return () => unavailableListeners.delete(fn);
+}
+function markUnavailable(err){
+  const was = audioStatus;
+  audioStatus = 'unavailable';
+  audioError = err ? String((err && err.message) || err) : 'unknown audio error';
+  initPromise = null;
+  if (was !== 'unavailable') unavailableListeners.forEach(fn => { try { fn(audioError); } catch {} });
+}
+
 function registerLockListener(name, cb){
   const mgr = audioApi && audioApi.PlaybackNotificationManager;
   if (mgr && mgr.addEventListener) return mgr.addEventListener(name, cb);
@@ -54,10 +93,11 @@ function loadAudioApi(){
 
 let ctx = null, master = null, reverbSend = null, noiseBuffers = {};
 
-export function ensureCtx(){
-  if (ctx) { if (ctx.state === 'suspended') { try { ctx.resume(); } catch(e) {} } return ctx; }
-  const api = loadAudioApi();
-  if (!api) return null;
+// Build the context + master graph. Synchronous native work — called
+// ONLY from initAudio (post-render, off the tap path), never from a
+// tap handler. Returns true on success; on failure it records the
+// reason via markUnavailable and leaves ctx null.
+function buildContext(api){
   const { AudioContext, AudioManager } = api;
   try {
     // Background playback session: iOS category 'playback' (plays with the
@@ -67,9 +107,6 @@ export function ensureCtx(){
         ios: { category: 'playback', mode: 'default', options: ['mixWithOthers'] },
         android: {},
       });
-    }
-    if (AudioManager && AudioManager.setAudioSessionActivity) {
-      AudioManager.setAudioSessionActivity(true).catch(() => {});
     }
   } catch(e) {}
   try {
@@ -104,26 +141,74 @@ export function ensureCtx(){
     noiseBuffers = {white, brown, pink};
     } catch(e) {
       // Audio setup failed partway: drop every partial reference so no
-      // caller can touch a half-built graph, and report "no audio".
+      // caller can touch a half-built graph, and record why — build 7
+      // swallowed this, which is why dead audio looked like dead taps.
       console.warn('[focera] audio context setup failed; continuing without audio', e);
       ctx = null; master = null; reverbSend = null; noiseBuffers = {};
-      return null;
+      markUnavailable(e);
+      return false;
     }
-    return ctx;
+    return true;
   }
-export function unlockAudio(){
-  // First-audio entry point (called from touch handlers): it must never
-  // throw. If the library or the context failed, this is a silent no-op
-  // and the app keeps working without sound.
-  try {
-    const c = ensureCtx();
-    if (!c) return;
-    if (c.state === 'suspended') { try { c.resume(); } catch(e) {} }
-    // silent buffer kick inside the user gesture (same trick as web)
+
+// Initialize the audio engine once. Safe to call any number of times:
+// concurrent calls share one promise, a successful init is cached, and
+// a failed init may be retried by a later call (e.g. the next tap) —
+// but the retry is async and never blocks the tap that triggered it.
+// Resolves true when a context exists, false when audio is unavailable.
+export function initAudio(){
+  if (ctx) { audioStatus = 'ready'; return Promise.resolve(true); }
+  if (initPromise) return initPromise;
+  audioStatus = 'starting';
+  initPromise = (async () => {
+    const api = loadAudioApi();
+    if (!api) {
+      if (audioStatus !== 'unavailable') markUnavailable(audioError || 'audio library failed to load');
+      initPromise = null;
+      return false;
+    }
+    if (!buildContext(api)) { initPromise = null; return false; }
+    // Activate the session and start the context, awaited here — the
+    // library creates contexts 'suspended' and resume() is a promise;
+    // build 7 fired it un-awaited from inside taps and never checked
+    // the result, so a failed activation stayed invisible.
+    const { AudioManager } = api;
     try {
-      const s = c.createBufferSource();
-      s.buffer = c.createBuffer(1, 1, c.sampleRate);
-      s.connect(c.destination); s.start(0);
+      if (AudioManager && AudioManager.setAudioSessionActivity) {
+        await AudioManager.setAudioSessionActivity(true);
+      }
+    } catch(e) {}
+    try { await ctx.resume(); } catch(e) {}
+    audioStatus = 'ready';
+    initPromise = null;
+    return true;
+  })();
+  return initPromise;
+}
+
+export function ensureCtx(){
+  // Sync accessor for code that can only run once audio exists (Layer,
+  // chime, timers). It NEVER does native setup inline anymore: if the
+  // context isn't built yet it kicks off the async init and reports
+  // "not ready", so callers degrade instead of stalling a tap.
+  if (ctx) return ctx;
+  initAudio().catch(() => {});
+  return null;
+}
+export function unlockAudio(){
+  // Called from playback entry points. Must never throw and never
+  // block: with no context yet it just makes sure init is under way;
+  // with one, it nudges a suspended context back to running and plays
+  // the silent-buffer kick (same trick as web).
+  try {
+    if (!ctx) { initAudio().catch(() => {}); return; }
+    if (ctx.state === 'suspended') {
+      try { const p = ctx.resume(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch(e) {}
+    }
+    try {
+      const s = ctx.createBufferSource();
+      s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      s.connect(ctx.destination); s.start(0);
     } catch(e) {}
   } catch {}
 }

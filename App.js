@@ -29,6 +29,7 @@ import Onboarding from './src/screens/Onboarding';
 import Tour, { TOUR } from './src/screens/Tour';
 import { LIGHT, DARK, FONT } from './src/theme';
 import { hydrate, playMix, parseMixLink, wireLockScreenControls } from './src/store';
+import { initAudio, onAudioUnavailable } from './src/engine';
 import { byId } from './src/data';
 
 // Hold the native splash screen until the app is ready (or fonts fail —
@@ -105,6 +106,23 @@ export default function App() {
 
   const go = useCallback((v) => setView(v), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
+
+  // Build 8: initialize the audio engine shortly AFTER first render —
+  // never at module scope (build 6 launch crash) and never inside a
+  // tap handler (build 7: silent no-audio + stalls). The library is
+  // still lazy-required inside the engine; this only schedules the
+  // async init once the UI is up.
+  useEffect(() => {
+    if (!booted || !fontsReady) return;
+    const t = setTimeout(() => { initAudio().catch(() => {}); }, 900);
+    return () => clearTimeout(t);
+  }, [booted, fontsReady]);
+
+  // If audio genuinely can't run on this device, say so once instead
+  // of build 7's silent nothing (details live in Settings).
+  useEffect(() => onAudioUnavailable(() => {
+    toast('Sound could not start on this device — see Settings');
+  }), [toast]);
 
   useEffect(() => {
     (async () => {

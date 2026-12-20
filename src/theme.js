@@ -1,7 +1,7 @@
 // Focera design system — Theme v4 pastel template (matches the web app's
 // styles.css "Theme v4" block 1:1). Warm off-white, pastel cards, ink text,
 // black primary actions. Only the LOGO tile is true black (#111111);
-// buttons/text use the warm ink #211d19 — Hassan was explicit about that.
+// buttons/text use the warm ink #211d19 — an explicit product decision.
 export const FONT = {
   serif: 'Fraunces_600SemiBold',
   body: 'Outfit_400Regular',

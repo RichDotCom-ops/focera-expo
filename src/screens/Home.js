@@ -15,6 +15,12 @@ export default function Home({ theme, dark, go, onSettings, onToggleDark, onPick
   usePlayback();
   const h = new Date().getHours();
   const greeting = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  // The user's own name (asked in onboarding, editable in Settings) —
+  // build 7 hardcoded a name here; blank means greet without a name.
+  const userName = (store.userName || '').trim();
+  // Mode cards in explicit rows of two (build 8 — see styles.modeRow).
+  const modeRows = [];
+  for (let i = 0; i < MODES.length; i += 2) modeRows.push(MODES.slice(i, i + 2));
 
   const cont = [
     ...store.saved.slice(0, 2).map(m => ({ name: m.name, mix: m.mix })),
@@ -48,7 +54,7 @@ export default function Home({ theme, dark, go, onSettings, onToggleDark, onPick
         </View>
       </View>
 
-      <Text style={[styles.greeting, { color: theme.ink }]}>{greeting},{'\n'}Hassan</Text>
+      <Text style={[styles.greeting, { color: theme.ink }]}>{greeting}{userName ? `,${'\n'}${userName}` : ''}</Text>
       <Text style={[styles.lede, { color: theme.muted }]}>How does your mind feel?</Text>
 
       {(() => {
@@ -93,24 +99,27 @@ export default function Home({ theme, dark, go, onSettings, onToggleDark, onPick
         );
       })()}
 
-      <View style={styles.modeGrid}>
-        {MODES.map(m => (
-          <Pressable
-            key={m.id}
-            onPress={() => playEntry(m)}
-            style={({ pressed }) => [styles.modeCard, { backgroundColor: m.bg, opacity: pressed ? 0.85 : 1 }]}
-          >
-            <View style={[styles.modeIcon, { backgroundColor: theme.modeIconTile }]}>
-              <Icon name={m.icon} size={24} color="#211d19" />
-            </View>
-            <Text style={styles.modeName}>{m.name}</Text>
-            <Text style={[styles.modeSub, { color: theme.modeSub }]}>{m.sub}</Text>
-            <View style={styles.modeArrow}>
-              <Icon name="chev" size={16} color="#211d19" />
-            </View>
-          </Pressable>
-        ))}
-      </View>
+      {modeRows.map((row, ri) => (
+        <View key={ri} style={styles.modeRow}>
+          {row.map(m => (
+            <Pressable
+              key={m.id}
+              onPress={() => playEntry(m)}
+              style={({ pressed }) => [styles.modeCard, { backgroundColor: m.bg, opacity: pressed ? 0.85 : 1 }]}
+            >
+              <View style={[styles.modeIcon, { backgroundColor: theme.modeIconTile }]}>
+                <Icon name={m.icon} size={24} color="#211d19" />
+              </View>
+              <Text style={styles.modeName}>{m.name}</Text>
+              <Text style={[styles.modeSub, { color: theme.modeSub }]}>{m.sub}</Text>
+              <View style={styles.modeArrow}>
+                <Icon name="chev" size={16} color="#211d19" />
+              </View>
+            </Pressable>
+          ))}
+          {row.length === 1 && <View style={styles.modeCardSpacer} />}
+        </View>
+      ))}
 
       <Text style={[styles.sectionTitle, { color: theme.muted }]}>Continue</Text>
       <View style={{ gap: 10 }}>
@@ -150,11 +159,17 @@ const styles = StyleSheet.create({
   iconBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center', ...SHADOW },
   greeting: { fontSize: 32, fontFamily: FONT.serif, letterSpacing: -0.5, marginTop: 22, lineHeight: 38 },
   lede: { fontSize: 17, fontFamily: FONT.body, marginTop: 6, marginBottom: 18 },
-  modeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  // Build 8: explicit rows of two flex:1 cards. The old grid used
+  // width:'48%' + flexWrap + flexGrow — on a real iPhone (build 7)
+  // that rendered as one full-width stacked column (the pair plus the
+  // 12px gap could exceed the line box, so each card wrapped onto its
+  // own line and flexGrow stretched it full-width). Rows can't wrap.
+  modeRow: { flexDirection: 'row', gap: 12, marginBottom: 12 },
   modeCard: {
-    width: '48%', flexGrow: 1, minHeight: 158, borderRadius: 26, padding: 18,
+    flex: 1, minHeight: 158, borderRadius: 26, padding: 18,
     position: 'relative', ...SHADOW,
   },
+  modeCardSpacer: { flex: 1 },
   modeIcon: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
   modeName: { fontSize: 21, fontFamily: FONT.serif, color: '#211d19' },
   modeSub: { fontSize: 14.5, fontFamily: FONT.body, marginTop: 3, paddingRight: 34 },

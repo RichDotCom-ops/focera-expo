@@ -5,10 +5,11 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import BrandLogo from '../components/BrandLogo';
 import { Sheet, PrimaryButton, GhostButton } from '../components/ui';
+import { store } from '../store';
 import { FONT } from '../theme';
 
 export const TOUR = [
-  { view: 'home', title: "Hi Hassan, I'm your guide", text: "I'll show you around Focera. It takes 20 seconds. Tap Next when you're ready." },
+  { view: 'home', title: "Hi, I'm your guide", text: "I'll show you around Focera. It takes 20 seconds. Tap Next when you're ready." },
   { view: 'home', title: 'Home — how does your mind feel?', text: 'Tap Calm down, Focus, Get Moving, or Sleep. One tap and the sound starts. That is the whole idea.' },
   { view: 'sounds', title: 'Sounds — layer anything', text: '110 sounds: rain, fire, wind, piano, guitar, trumpet. Tap to add, tap again to remove. They all play together.' },
   { view: 'mixes', title: 'Mix — make it yours', text: 'Adjust each volume here, save your mix with a name, and share it with a friend as a link.' },
@@ -20,11 +21,15 @@ export default function Tour({ step, theme, onNext, onSkip, toast }) {
   if (step == null) return null;
   const s = TOUR[step];
   const last = step >= TOUR.length - 1;
+  // Personalize the greeting with the name from onboarding (build 8 —
+  // build 7 hardcoded a name here). Blank name: plain greeting.
+  const userName = (store.userName || '').trim();
+  const title = step === 0 && userName ? `Hi ${userName}, I'm your guide` : s.title;
   return (
     <Sheet visible onClose={onSkip} theme={theme}>
       <View style={styles.head}>
         <BrandLogo size={42} />
-        <Text style={[styles.title, { color: theme.ink }]}>{s.title}</Text>
+        <Text style={[styles.title, { color: theme.ink }]}>{title}</Text>
       </View>
       <Text style={[styles.text, { color: theme.muted }]}>{s.text}</Text>
       <View style={styles.dots}>

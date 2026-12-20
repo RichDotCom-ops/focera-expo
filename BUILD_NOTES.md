@@ -343,3 +343,69 @@ steps that require Hassan's own sign-in (full ordered list in
 4. **GitHub push**: not pushed (per instructions — the snapshot push route
    is text-only and this project carries node_modules/binary assets).
    Project is committed locally only.
+
+## Build 8 fix round (2026-12-19, after Hassan's build 7 device test)
+
+Build 7 fixed the launch crash and rendered correctly on Hassan's
+iPhone, but he reported: (1) NO AUDIO at all; (2) taps mostly dead —
+sound rows, Settings gear, dark-mode toggle ("nothing works aside from
+the timer"); (3) the app froze after ~26s of use; (4) his name
+"Hassan" was hardcoded in the Home greeting and the Tour; (5) Home
+mode cards rendered as one full-width stacked column instead of the
+2-column grid.
+
+Diagnosis (code evidence):
+- All audio setup happened synchronously INSIDE tap handlers
+  (store.playSound/playMix -> unlockAudio -> ensureCtx): require() of
+  react-native-audio-api (whose module evaluation synchronously runs
+  the native install()), session calls, new AudioContext(), and the
+  reverb/noise buffer generation. If any step failed on device, the
+  failure was invisible: Layer throws when ensureCtx() returns null,
+  and playSound caught that and returned with the store untouched —
+  no sound AND no row state change, so the tap looked completely dead.
+- A failed context creation was never cached, so every later audio
+  tap re-ran the full expensive native init synchronously on the JS
+  thread — the credible mechanism for the progressive unresponsiveness
+  and the eventual freeze, and for unrelated taps (gear, moon) feeling
+  dead right after sound taps. The gear/toggle handlers themselves
+  contain no audio code and no defect was found in them.
+- The library creates contexts in 'suspended' state and resume() is
+  promise-based; build 7 fired resume() un-awaited from taps and never
+  checked the result, and setAudioSessionActivity was fire-and-forget
+  with .catch(()=>{}) — a failed activation stayed invisible.
+  (Which exact native step failed on the phone is NOT proven — the
+  failure was swallowed by design; build 8 makes it visible instead.)
+- Home grid: modeCard used width:'48%' + flexGrow inside a flexWrap
+  row; on device the pair + 12px gap could exceed the line box, so
+  each card wrapped to its own line and flexGrow stretched it
+  full-width — matching Hassan's screenshot.
+
+Fixes:
+- engine.js: initAudio() initializes the engine ONCE, asynchronously —
+  loadAudioApi + buildContext (the old ensureCtx body) + awaited
+  setAudioSessionActivity(true) + awaited ctx.resume(). ensureCtx() is
+  now a pure sync accessor that never does native setup inline.
+  Failures are recorded: getAudioStatus() + onAudioUnavailable().
+- App.js: initAudio() is scheduled 900ms after booted+fontsReady
+  (post-first-render; the library is still never imported at module
+  scope, so build 6/7 launch safety is preserved). On failure the user
+  gets one toast; Settings shows the status + error line.
+- store.js: playSound/playMix replay through the init promise when no
+  context exists yet instead of doing native work in the tap.
+  Added userName (AsyncStorage 'focera-name') + setUserName().
+- Onboarding.js: piano start is async via initAudio (no sync audio
+  work in onTouchStart anymore); new page 2 "What is your name?" with
+  a text input, saved via setUserName; blank is fine.
+- Home.js: greeting uses store.userName (no name -> greeting alone);
+  mode cards are explicit rows of two flex:1 cards (modeRow), no
+  percentage widths / wrap / flexGrow.
+- Tour.js: step 1 title personalizes with store.userName.
+- Settings.js: "Your name" edit field + audio-unavailable warning line.
+- No user-facing "Hassan" remains anywhere in src (grep clean,
+  including comments).
+
+Verification (STATIC ONLY — real-device proof requires Hassan's
+TestFlight test of build 8): check-sounds PASS (110 sounds, 0 param
+diffs, src/data.js untouched), npx expo export --platform ios PASS,
+expo-doctor 20/20, expo lint 40 problems (20 errors / 20 warnings) —
+identical to the pre-change baseline.
