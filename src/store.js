@@ -3,7 +3,7 @@
 // AsyncStorage in place of localStorage. Pause fades the master gain;
 // the audio context is never suspended.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Layer, unlockAudio, getCtx, getMaster, setLockScreenInfo, hideLockScreen, onLockScreenEvent, initAudio } from './engine';
+import { Layer, unlockAudio, getCtx, getMaster, setLockScreenInfo, hideLockScreen, onLockScreenEvent, initAudio, noteAudioError } from './engine';
 import { byId } from './data';
 
 const listeners = new Set();
@@ -120,10 +120,12 @@ export function playSound(id, volume) {
   if (store.layers.has(id)) { if (volume != null) setLayerVolume(id, volume); return; }
   const v = volume ?? volOf(id);
   store.volumes[id] = v;
-  // If the audio layer failed to load, Layer throws: stay silent and
-  // leave the store untouched rather than crashing on a tap.
+  // If the audio layer failed to load, Layer throws: leave the store
+  // untouched rather than crashing on a tap, but surface the reason
+  // through the audio-status channel (build 9) instead of swallowing
+  // it silently the way builds 7/8 did.
   try { store.layers.set(id, new Layer(byId[id], v)); }
-  catch { return; }
+  catch (e) { noteAudioError(e); return; }
   store.paused = false;
   recordLast(store.layers.size === 1 ? byId[id].name : 'Your mix',
     [...store.layers.keys()].map(k => [k, volOf(k)]));
@@ -162,7 +164,7 @@ export function playMix(mix, name) {
     if (!byId[id]) return;
     store.volumes[id] = v;
     if (store.layers.has(id)) store.layers.get(id).setVolume(v);
-    else { try { store.layers.set(id, new Layer(byId[id], v)); } catch {} }
+    else { try { store.layers.set(id, new Layer(byId[id], v)); } catch (e) { noteAudioError(e); } }
   });
   store.paused = false;
   store.nowName = name || '';

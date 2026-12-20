@@ -18,9 +18,9 @@ KEY_ID = "35F5X9BR7F"
 ISSUER_ID = "371cb86e-f700-4728-aa98-3545c34cf6cc"
 KEY_PATH = os.path.expanduser("~/workspace/focera-expo/cert/AuthKey_35F5X9BR7F.p8")
 APP_ID = "6849356708"
-IPA_PATH = os.path.expanduser("~/workspace/focera-expo/build-d714bcdd.ipa")
+IPA_PATH = os.path.expanduser("~/workspace/focera-expo/build-361bae22.ipa")
 SHORT_VERSION = "1.0.0"
-BUNDLE_VERSION = "7"
+BUNDLE_VERSION = "8"
 STATE_PATH = os.path.expanduser("~/workspace/focera-expo/upload-state.json")
 
 

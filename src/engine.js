@@ -2,8 +2,9 @@
 /* Focera audio engine — React Native port (react-native-audio-api).
    The Layer class below is ported verbatim from the web app's app.js:
    same generators, same parameters, same sound. Master chain is
-   master gain -> compressor -> destination, with a generated stereo
-   reverb send, exactly like the web engine. Pause fades the master
+   master gain -> destination, with a generated stereo reverb send —
+   the web engine's compressor is omitted (see the build 9 note in
+   buildContext). Pause fades the master
    gain; the context is never suspended (iOS resume is unreliable).
 
    LAUNCH SAFETY (build 7 fix): react-native-audio-api runs its native
@@ -60,6 +61,13 @@ function markUnavailable(err){
   initPromise = null;
   if (was !== 'unavailable') unavailableListeners.forEach(fn => { try { fn(audioError); } catch {} });
 }
+// Build 9: runtime audio failures outside init (e.g. a Layer that
+// failed to construct in the store) go through the same channel, so
+// they surface in Settings instead of vanishing into a silent catch.
+export function noteAudioError(err){
+  console.warn('[focera] audio error', err);
+  markUnavailable(err);
+}
 
 function registerLockListener(name, cb){
   const mgr = audioApi && audioApi.PlaybackNotificationManager;
@@ -111,10 +119,15 @@ function buildContext(api){
   } catch(e) {}
   try {
     ctx = new AudioContext();
-  const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -18; comp.ratio.value = 6;
-  master = ctx.createGain(); master.gain.value = 1;
-  master.connect(comp); comp.connect(ctx.destination);
+  // BUILD 9: no DynamicsCompressor. react-native-audio-api 1.0.2 does
+  // not implement it at all (officially "Not yet available") — the web
+  // engine has it natively, so the ported call survived every static
+  // check and then threw "undefined is not a function" on device,
+  // killing audio init in builds 6, 7 and 8 alike. Master now runs
+  // straight to the destination, trimmed to 0.8 for the clipping
+  // headroom the compressor used to provide.
+  master = ctx.createGain(); master.gain.value = 0.8;
+  master.connect(ctx.destination);
   // Generated room reverb: makes piano/guitar/trumpet/nature feel real.
   const irLen = Math.floor(ctx.sampleRate * 2.4);
   const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
@@ -125,7 +138,7 @@ function buildContext(api){
     const verb = ctx.createConvolver(); verb.buffer = ir;
     const wet = ctx.createGain(); wet.gain.value = 0.22;
     reverbSend = ctx.createGain(); reverbSend.gain.value = 1;
-    reverbSend.connect(verb); verb.connect(wet); wet.connect(comp);
+    reverbSend.connect(verb); verb.connect(wet); wet.connect(ctx.destination);
     const len = ctx.sampleRate * 4;
     const white = ctx.createBuffer(1, len, ctx.sampleRate);
     const wd = white.getChannelData(0);
@@ -179,6 +192,14 @@ export function initAudio(){
       }
     } catch(e) {}
     try { await ctx.resume(); } catch(e) {}
+    // Verify the context actually started (build 9 hardening): build 8
+    // set 'ready' unconditionally, so a context stuck 'suspended' after
+    // resume would have lied about being usable. Record anything other
+    // than 'running' through the same Settings-visible channel.
+    if (!ctx || ctx.state !== 'running') {
+      markUnavailable(new Error('audio context did not start (state: ' + (ctx ? ctx.state : 'none') + ')'));
+      return false;
+    }
     audioStatus = 'ready';
     initPromise = null;
     return true;
