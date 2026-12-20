@@ -132,7 +132,7 @@ export function playSound(id, volume) {
   const master = getMaster(), ctx = getCtx();
   if (master && ctx && master.gain.value < 0.5) {
     master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.value = 1;
+    master.gain.value = 0.8;
   }
   updateLockScreen();
   emit();
@@ -181,7 +181,7 @@ export function stopAll() {
   const master = getMaster(), ctx = getCtx();
   if (master && ctx) {
     master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.value = 1;
+    master.gain.value = 0.8;
   }
   hideLockScreen();
   emit();
@@ -196,7 +196,7 @@ export function togglePauseAll() {
     if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
     if (master) {
       master.gain.cancelScheduledValues(ctx.currentTime);
-      master.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.3);
+      master.gain.linearRampToValueAtTime(0.8, ctx.currentTime + 0.3);
     }
   } else {
     store.paused = true;
@@ -226,7 +226,7 @@ export function setSleepTimer(mins, onFired) {
     sleepFadeTimeout = setTimeout(() => {
       stopAll();
       const m2 = getMaster();
-      if (m2) m2.gain.value = 1;
+      if (m2) m2.gain.value = 0.8;
       sleepTimeout = sleepFadeTimeout = null;
       if (onFired) onFired();
     }, 20500);
