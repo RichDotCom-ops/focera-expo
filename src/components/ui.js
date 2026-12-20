@@ -98,6 +98,14 @@ export function Sheet({ visible, onClose, theme, children }) {
       <Pressable style={[styles.sheetBackdrop, { paddingTop: insets.top + 12 }]} onPress={onClose}>
         <Pressable style={[styles.sheet, { backgroundColor: theme.card }]} onPress={() => {}}>
           <View style={[styles.sheetGrab, { backgroundColor: theme.line }]} />
+          <Pressable
+            onPress={onClose}
+            accessibilityLabel="Close"
+            hitSlop={8}
+            style={({ pressed }) => [styles.sheetClose, { backgroundColor: theme.softTile, opacity: pressed ? 0.65 : 1 }]}
+          >
+            <Icon name="close" size={17} color={theme.ink} />
+          </Pressable>
           <ScrollView ref={scrollRef} style={{ flexShrink: 1 }} showsVerticalScrollIndicator={false}>
             {children}
           </ScrollView>
@@ -131,5 +139,6 @@ const styles = StyleSheet.create({
   sheetBackdrop: { flex: 1, backgroundColor: 'rgba(33,29,25,0.45)', justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 20, paddingBottom: 34, paddingTop: 10, maxHeight: '100%' },
   sheetGrab: { width: 40, height: 5, borderRadius: 3, alignSelf: 'center', marginBottom: 14 },
+  sheetClose: { position: 'absolute', top: 8, right: 16, width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', zIndex: 2 },
   sheetBtn: { borderRadius: RADIUS.tile, paddingVertical: 14, alignItems: 'center', marginTop: 10 },
 });

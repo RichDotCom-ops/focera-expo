@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Assign Focera build 8 to the TestFlight 'Internal Testers' group and verify.
+"""Assign Focera build 9 to the TestFlight 'Internal Testers' group and verify.
 
 Run AFTER upload_ipa.py has completed and Apple's build processing is VALID.
-Finds the build (version 1.0.0, build number 8) via the ASC API, POSTs it to
+Finds the build (version 1.0.0, build number 9) via the ASC API, POSTs it to
 the beta group's builds relationship, then lists the group's builds to verify.
 No secrets embedded; the ASC .p8 key is read from disk at runtime.
 """
@@ -21,7 +21,7 @@ KEY_PATH = os.path.expanduser("~/workspace/focera-expo/cert/AuthKey_35F5X9BR7F.p
 APP_ID = "6849356708"
 GROUP_ID = "79ffcb3a-5e54-4041-8c75-7a24df627beb"
 SHORT_VERSION = "1.0.0"
-BUNDLE_VERSION = "8"
+BUNDLE_VERSION = "9"
 
 
 def make_token():
