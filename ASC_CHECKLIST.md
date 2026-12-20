@@ -43,7 +43,7 @@ Everything here is copy-ready. Items marked ⏳ need Hassan signed in
   No streaks. No scores. Nothing to fall behind on. Miss a week and
   Focera is exactly where you left it.
 
-  Completely free. No ads, no account, no tracking.
+  Everything included. No in-app purchases, ads, account, or tracking.
 
   Focera is designed for ADHD brains, but it is not a medical treatment
   and doesn't diagnose, treat, or cure any condition. It's sound, made

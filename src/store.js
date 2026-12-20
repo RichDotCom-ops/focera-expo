@@ -103,7 +103,10 @@ export function playSound(id, volume) {
   if (store.layers.has(id)) { if (volume != null) setLayerVolume(id, volume); return; }
   const v = volume ?? volOf(id);
   store.volumes[id] = v;
-  store.layers.set(id, new Layer(byId[id], v));
+  // If the audio layer failed to load, Layer throws: stay silent and
+  // leave the store untouched rather than crashing on a tap.
+  try { store.layers.set(id, new Layer(byId[id], v)); }
+  catch { return; }
   store.paused = false;
   recordLast(store.layers.size === 1 ? byId[id].name : 'Your mix',
     [...store.layers.keys()].map(k => [k, volOf(k)]));
@@ -140,7 +143,7 @@ export function playMix(mix, name) {
     if (!byId[id]) return;
     store.volumes[id] = v;
     if (store.layers.has(id)) store.layers.get(id).setVolume(v);
-    else store.layers.set(id, new Layer(byId[id], v));
+    else { try { store.layers.set(id, new Layer(byId[id], v)); } catch {} }
   });
   store.paused = false;
   store.nowName = name || '';

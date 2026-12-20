@@ -4,13 +4,61 @@
    same generators, same parameters, same sound. Master chain is
    master gain -> compressor -> destination, with a generated stereo
    reverb send, exactly like the web engine. Pause fades the master
-   gain; the context is never suspended (iOS resume is unreliable). */
-import { AudioContext, AudioManager, PlaybackNotificationManager } from 'react-native-audio-api';
+   gain; the context is never suspended (iOS resume is unreliable).
+
+   LAUNCH SAFETY (build 7 fix): react-native-audio-api runs its native
+   install() the moment its module is evaluated, so it is NEVER imported
+   at module scope. Build 6 imported it on the boot path
+   (App -> store -> engine), so a native install failure killed the app
+   before first render — Apple rejected it: "The app crashed after the
+   initial launch." The library is now require()d lazily, inside
+   try/catch, at first actual audio use; if loading or context creation
+   fails, the app keeps running without sound instead of crashing. */
+
+// The lazily-loaded react-native-audio-api module (null until first use).
+let audioApi = null;
+let audioApiFailed = false;
+// Lock-screen listeners requested before the library was loaded
+// (wireLockScreenControls runs at boot); flushed on successful load.
+const pendingLockListeners = [];
+
+function registerLockListener(name, cb){
+  const mgr = audioApi && audioApi.PlaybackNotificationManager;
+  if (mgr && mgr.addEventListener) return mgr.addEventListener(name, cb);
+  return null;
+}
+
+function loadAudioApi(){
+  if (audioApi) return audioApi;
+  if (audioApiFailed) return null;
+  try {
+    audioApi = require('react-native-audio-api');
+  } catch(e) {
+    audioApi = null;
+    audioApiFailed = true;
+    console.warn('[focera] audio library failed to load; continuing without audio', e);
+    return null;
+  }
+  if (!audioApi || typeof audioApi.AudioContext !== 'function') {
+    audioApi = null;
+    audioApiFailed = true;
+    console.warn('[focera] audio library loaded without an AudioContext; continuing without audio');
+    return null;
+  }
+  if (pendingLockListeners.length) {
+    const queued = pendingLockListeners.splice(0, pendingLockListeners.length);
+    queued.forEach(({ name, cb }) => { try { registerLockListener(name, cb); } catch {} });
+  }
+  return audioApi;
+}
 
 let ctx = null, master = null, reverbSend = null, noiseBuffers = {};
 
 export function ensureCtx(){
   if (ctx) { if (ctx.state === 'suspended') { try { ctx.resume(); } catch(e) {} } return ctx; }
+  const api = loadAudioApi();
+  if (!api) return null;
+  const { AudioContext, AudioManager } = api;
   try {
     // Background playback session: iOS category 'playback' (plays with the
     // phone locked / silent switch on, like the web media-element trick).
@@ -24,7 +72,8 @@ export function ensureCtx(){
       AudioManager.setAudioSessionActivity(true).catch(() => {});
     }
   } catch(e) {}
-  ctx = new AudioContext();
+  try {
+    ctx = new AudioContext();
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -18; comp.ratio.value = 6;
   master = ctx.createGain(); master.gain.value = 1;
@@ -34,67 +83,95 @@ export function ensureCtx(){
   const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++){
     const d = ir.getChannelData(ch);
-    for (let i = 0; i < irLen; i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/irLen, 2.6);
+      for (let i = 0; i < irLen; i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/irLen, 2.6);
+    }
+    const verb = ctx.createConvolver(); verb.buffer = ir;
+    const wet = ctx.createGain(); wet.gain.value = 0.22;
+    reverbSend = ctx.createGain(); reverbSend.gain.value = 1;
+    reverbSend.connect(verb); verb.connect(wet); wet.connect(comp);
+    const len = ctx.sampleRate * 4;
+    const white = ctx.createBuffer(1, len, ctx.sampleRate);
+    const wd = white.getChannelData(0);
+    for (let i=0;i<len;i++) wd[i] = Math.random()*2-1;
+    const brown = ctx.createBuffer(1, len, ctx.sampleRate);
+    const bd = brown.getChannelData(0); let last = 0;
+    for (let i=0;i<len;i++){ const w = Math.random()*2-1; last = (last + 0.02*w) / 1.02; bd[i] = last * 3.2; }
+    const pink = ctx.createBuffer(1, len, ctx.sampleRate);
+    const pd = pink.getChannelData(0); let b0=0,b1=0,b2=0;
+    for (let i=0;i<len;i++){ const w = Math.random()*2-1;
+      b0 = 0.997*b0 + 0.029*w; b1 = 0.985*b1 + 0.032*w; b2 = 0.95*b2 + 0.048*w;
+      pd[i] = (b0+b1+b2+w*0.05) * 2.4; }
+    noiseBuffers = {white, brown, pink};
+    } catch(e) {
+      // Audio setup failed partway: drop every partial reference so no
+      // caller can touch a half-built graph, and report "no audio".
+      console.warn('[focera] audio context setup failed; continuing without audio', e);
+      ctx = null; master = null; reverbSend = null; noiseBuffers = {};
+      return null;
+    }
+    return ctx;
   }
-  const verb = ctx.createConvolver(); verb.buffer = ir;
-  const wet = ctx.createGain(); wet.gain.value = 0.22;
-  reverbSend = ctx.createGain(); reverbSend.gain.value = 1;
-  reverbSend.connect(verb); verb.connect(wet); wet.connect(comp);
-  const len = ctx.sampleRate * 4;
-  const white = ctx.createBuffer(1, len, ctx.sampleRate);
-  const wd = white.getChannelData(0);
-  for (let i=0;i<len;i++) wd[i] = Math.random()*2-1;
-  const brown = ctx.createBuffer(1, len, ctx.sampleRate);
-  const bd = brown.getChannelData(0); let last = 0;
-  for (let i=0;i<len;i++){ const w = Math.random()*2-1; last = (last + 0.02*w) / 1.02; bd[i] = last * 3.2; }
-  const pink = ctx.createBuffer(1, len, ctx.sampleRate);
-  const pd = pink.getChannelData(0); let b0=0,b1=0,b2=0;
-  for (let i=0;i<len;i++){ const w = Math.random()*2-1;
-    b0 = 0.997*b0 + 0.029*w; b1 = 0.985*b1 + 0.032*w; b2 = 0.95*b2 + 0.048*w;
-    pd[i] = (b0+b1+b2+w*0.05) * 2.4; }
-  noiseBuffers = {white, brown, pink};
-  return ctx;
-}
 export function unlockAudio(){
-  ensureCtx();
-  if (ctx.state === 'suspended') { try { ctx.resume(); } catch(e) {} }
-  // silent buffer kick inside the user gesture (same trick as web)
+  // First-audio entry point (called from touch handlers): it must never
+  // throw. If the library or the context failed, this is a silent no-op
+  // and the app keeps working without sound.
   try {
-    const s = ctx.createBufferSource();
-    s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
-    s.connect(ctx.destination); s.start(0);
-  } catch(e) {}
+    const c = ensureCtx();
+    if (!c) return;
+    if (c.state === 'suspended') { try { c.resume(); } catch(e) {} }
+    // silent buffer kick inside the user gesture (same trick as web)
+    try {
+      const s = c.createBufferSource();
+      s.buffer = c.createBuffer(1, 1, c.sampleRate);
+      s.connect(c.destination); s.start(0);
+    } catch(e) {}
+  } catch {}
 }
 export function getCtx(){ return ctx; }
 export function getMaster(){ return master; }
 export function setLockScreenInfo(info){
   // Lock-screen / Now Playing controls via the library's
-  // PlaybackNotificationManager (MPNowPlayingInfo on iOS).
+  // PlaybackNotificationManager (MPNowPlayingInfo on iOS). Only touches
+  // the library when it is already loaded (i.e. something is playing);
+  // it never loads the library just to update metadata.
   try {
-    if (PlaybackNotificationManager) {
-      PlaybackNotificationManager.show({
+    const mgr = audioApi && audioApi.PlaybackNotificationManager;
+    if (mgr) {
+      const p = mgr.show({
         title: info.title, artist: info.artist, album: info.album || 'Focera',
         state: info.state || 'playing',
-      }).catch(() => {});
+      });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
     }
   } catch(e) {}
 }
 export function hideLockScreen(){
-  try { if (PlaybackNotificationManager) PlaybackNotificationManager.hide().catch(() => {}); } catch(e) {}
+  try {
+    const mgr = audioApi && audioApi.PlaybackNotificationManager;
+    if (mgr) {
+      const p = mgr.hide();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  } catch(e) {}
 }
 export function onLockScreenEvent(name, cb){
   // name: 'playbackNotificationPlay' | 'playbackNotificationPause' | 'playbackNotificationStop'
+  // Called at boot by wireLockScreenControls, before any audio use:
+  // queue the listener and register it when the library loads at first
+  // audio use, so wiring the controls never loads the library (and its
+  // native install) on the boot path.
   try {
-    if (PlaybackNotificationManager && PlaybackNotificationManager.addEventListener) {
-      return PlaybackNotificationManager.addEventListener(name, cb);
-    }
+    if (audioApi) return registerLockListener(name, cb);
+    if (!audioApiFailed) pendingLockListeners.push({ name, cb });
   } catch(e) {}
   return null;
 }
 
 class Layer {
   constructor(sound, volume){
-    ensureCtx();
+    // Throws a plain Error when audio is unavailable; playback callers
+    // catch it and simply stay silent.
+    if (!ensureCtx()) throw new Error('focera: audio unavailable');
     this.sound = sound; this.volume = volume;
     this.gain = ctx.createGain(); this.gain.gain.value = 0;
     this.gain.connect(master);

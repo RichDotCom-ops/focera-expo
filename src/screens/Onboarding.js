@@ -26,8 +26,12 @@ export default function Onboarding({ theme, onDone }) {
 
   const startPiano = () => {
     if (pianoRef.current) return;
-    unlockAudio();
-    try { pianoRef.current = new Layer(byId['soft-piano'], 0.22); } catch (e) { pianoRef.current = null; }
+    // unlockAudio() is inside the try: a first-tap audio failure on a
+    // fresh install must never crash onboarding.
+    try {
+      unlockAudio();
+      pianoRef.current = new Layer(byId['soft-piano'], 0.22);
+    } catch (e) { pianoRef.current = null; }
   };
   const finish = () => {
     if (pianoRef.current) { pianoRef.current.stop(0.9); pianoRef.current = null; }

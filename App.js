@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Animated, Appearance } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Linking from 'expo-linking';
@@ -30,6 +31,14 @@ import { LIGHT, DARK, FONT } from './src/theme';
 import { hydrate, playMix, parseMixLink, wireLockScreenControls } from './src/store';
 import { byId } from './src/data';
 
+// Hold the native splash screen until the app is ready (or fonts fail —
+// see the gate in App below), so it can never sit frozen forever.
+// Recommended pattern: call in global scope, without awaiting.
+try {
+  const p = SplashScreen.preventAutoHideAsync();
+  if (p && typeof p.catch === 'function') p.catch(() => {});
+} catch {}
+
 const TABS = [
   { view: 'home', label: 'Home', icon: 'home' },
   { view: 'sounds', label: 'Sounds', icon: 'music' },
@@ -48,10 +57,28 @@ function Splash() {
 }
 
 export default function App() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Fraunces_600SemiBold,
     Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold, Outfit_700Bold,
   });
+  // The UI must never gate forever on fonts: a load error (or a load
+  // that never settles) proceeds with system fonts instead of leaving
+  // the app stuck on the splash screen.
+  const [fontWaitExpired, setFontWaitExpired] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setFontWaitExpired(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
+  const fontsReady = fontsLoaded || !!fontError || fontWaitExpired;
+  useEffect(() => {
+    if (fontError) console.warn('[focera] font loading failed; continuing with system fonts', fontError);
+    if (fontsReady) {
+      try {
+        const p = SplashScreen.hideAsync();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {}
+    }
+  }, [fontsReady, fontError]);
   const [booted, setBooted] = useState(false);
   const [splash, setSplash] = useState(true);
   const [dark, setDark] = useState(false);
@@ -130,7 +157,7 @@ export default function App() {
   }, []);
   const tourEnd = useCallback(() => { setTourStep(null); setView('home'); }, []);
 
-  if (!booted || splash || !fontsLoaded) return <Splash />;
+  if (!booted || splash || !fontsReady) return <Splash />;
 
   if (onboarding) {
     return (
